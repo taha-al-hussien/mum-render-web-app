@@ -1,3 +1,4 @@
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from modules.db_write import *
 from modules.db_read import *
 from modules.classes import *
@@ -595,8 +596,34 @@ async def wakeup_users(application) -> None:
   for id in users_ids:
     await application.bot.send_message(id, "تم تحديث البوت, اضغط /start لإعادة تشغيل البوت.")
 
+class HealthHandler(BaseHTTPRequestHandler):
+  def do_GET(self):
+    self.send_response(200)
+    self.end_headers()
+    self.wfile.write(b"OK")
+
+  def do_HEAD(self):
+    self.send_response(200)
+    self.end_headers()
+
+  def log_message(self, format, *args):
+    pass
+
+def start_health_server():
+  port = int(os.environ.get("PORT", "10000"))
+  HTTPServer(("0.0.0.0", port), HealthHandler).serve_forever()
+
+async def self_ping(context: ContextTypes.DEFAULT_TYPE):
+  url = os.getenv("RENDER_EXTERNAL_URL")
+  if url:
+    try:
+      await asyncio.to_thread(requests.get, url, timeout=30)
+    except requests.RequestException as e:
+      print("Self-ping failed:", e)
+
 def main():
   global api
+  threading.Thread(target=start_health_server, daemon=True).start()
   api = get_router_api()
   # Add Bot Token
   application = Application.builder().post_init(wakeup_users).token(BOT_TOKEN).build()
@@ -641,6 +668,7 @@ def main():
       return
     await context.bot.send_message(AUTHOR_ID, "تم إغلاق البطاقات المفتوحة بنجاح!")
   
+  application.job_queue.run_repeating(self_ping, interval=600, first=60)
   application.job_queue.run_repeating (
     return_subscriptions_original_profile_func,
     interval=timedelta(days=1),
